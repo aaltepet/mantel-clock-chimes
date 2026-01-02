@@ -1,48 +1,31 @@
-// include the library code:
-#include <LiquidCrystal.h>
 #include <Stepper.h>
 #include <Debouncer.h>
-
-// https://docs.arduino.cc/learn/electronics/lcd-displays/
-// initialize the library by associating any needed LCD interface pin
-// with the arduino pin number it is connected to
-const int rs = 13, en = 12, d4 = 5, d5 = 4, d6 = 3, d7 = 2;
-LiquidCrystal lcd(rs, en, d4, d5, d6, d7);
-
-void setupLCD() {
-  // set up the LCD's number of columns and rows:
-  lcd.begin(16, 2);
-  // Print a message to the LCD.
-  lcd.print("Clock hour:");
-}
-
-void loopLCD(int hourCounter, int quarterCounter) {
-  lcd.setCursor(0, 1);
-  lcd.print(hourCounter);
-  lcd.print(' ');
-  lcd.print(quarterCounter);
-  lcd.print('     ');
-}
 
 // https://lastminuteengineers.com/28byj48-stepper-motor-arduino-tutorial/
 const int stepsPerRevolution = 2048;
 Stepper stepper(stepsPerRevolution, 8,10,9,11);
+
+// https://www.makerguides.com/control-a-solenoid-with-arduino/
+const int hourChimePin = 7;
 
 // trigger movement -- fires at the top of the hour
 int duration_ms = 50;
 const int triggerPin = 5;
 const Debouncer triggerDebouncer = Debouncer(triggerPin, duration_ms);
 
-// https://www.makerguides.com/control-a-solenoid-with-arduino/
-const int hourChimePin = 7;
-
 // https://mechatronicslab.net/counter-with-push-button-using-arduino/
 // https://docs.arduino.cc/learn/electronics/stepper-motors/
 const int hourButtonPin = 6;
+const Debouncer hourButtonDebouncer = Debouncer(hourButtonPin, duration_ms);
+
+int hourCount = 0;
+int quarterHour = 0;
 
 void setup() {
   Serial.begin(9600);
 
+  // trigger top-of-hour
+  pinMode(triggerPin, INPUT_PULLUP);
   triggerDebouncer.subscribe(Debouncer::Edge::FALL, [](const int state) {
     // HIGH -> LOW, i.e. PULLUP
     // determine whether the trigger movement has fired the top of the hour
@@ -53,7 +36,7 @@ void setup() {
   
     // increment hour count (looping around if past midnight)
     hourCount++;
-    if (hourCount == 12) {
+    if (hourCount > 11) {
       hourCount = 0;
     }
     // reset quarter-count
@@ -62,10 +45,21 @@ void setup() {
     Serial.println(hourCount);
   });
 
-  // trigger top-of-hour
-  //pinMode(triggerPin, INPUT_PULLUP);
-  // for changing the hour
   pinMode(hourButtonPin, INPUT_PULLUP);
+  hourButtonDebouncer.subscribe(Debouncer::Edge::FALL, [](const int state) {
+    // HIGH -> LOW, i.e. PULLUP
+    // determine whether the hour chime has fired
+    // (if so, count the hour)
+    hourCount++;
+    quarterHour = 0;
+    if (hourCount > 11) {
+      hourCount = 0;
+    }
+    Serial.print("Increment pressed: ");
+    Serial.println(hourCount);
+  });
+  
+  // for changing the hour
   // for solenoid to count the hour
   pinMode(hourChimePin, OUTPUT);
 }
@@ -81,25 +75,6 @@ void countTheHours(int hour) {
     delay(200);
   }
   Serial.println("Counting complete");
-}
-
-int hourButtonState = 0;      // Variable for reading the button state
-int lastHourButtonState = 0;  // Variable to store the previous state of the button
-bool hourButtonPressed = false;  // Boolean flag to track button press
-
-bool loopCounterButtonPress() {
-  bool isPressed = false;
-  // Read the current state of the button
-  hourButtonState = digitalRead(hourButtonPin);
-  // Check if the button has been pressed (LOW to HIGH transition)
-  if (hourButtonState == LOW && lastHourButtonState == HIGH) {
-    if (!hourButtonPressed) {
-      isPressed = true;
-    }
-  }
-  hourButtonPressed = (hourButtonState == LOW);
-  lastHourButtonState = hourButtonState;
-  return isPressed;
 }
 
 void runTheChimesAndCount(int hour, int quarter) {
@@ -123,24 +98,10 @@ void runTheChimesAndCount(int hour, int quarter) {
   }
 }
 
-int hourCount = 0;
-int quarterHour = 0;
 
-int lastTrigger = -1; //HIGH; // HIGH=not triggered
 void loop() {
   stepper.setSpeed(17);
 
-  if (loopCounterButtonPress()) {
-    hourCount++;
-    quarterHour = 0;
-    if (hourCount > 11) {
-      hourCount = 0;
-    }
-    Serial.print("Increment pressed: ");
-    Serial.println(hourCount);
-  }
-
-
-  // sleep for 15 then run the 1/4 hour logic
- 
+  triggerDebouncer.update();
+  hourButtonDebouncer.update();
 }
