@@ -1,6 +1,8 @@
 #include <Stepper.h>
 #include <Debouncer.h>
-#include <LowPower.h>
+//#include <ArduinoLowPower.h>
+#include <avr/sleep.h>
+#include <avr/interrupt.h>
 
 // https://lastminuteengineers.com/28byj48-stepper-motor-arduino-tutorial/
 const int stepsPerRevolution = 2048;
@@ -24,34 +26,34 @@ int quarterHour = 0;
 
 void countTheHours(int hour) {
   // activate the solenoid for each number
-  Serial.print("Counting to: ");
-  Serial.println(hour);
+  //Serial.print("Counting to: ");
+  //Serial.println(hour);
   for (int i = -1; i < hour; i++) {
     digitalWrite(hourChimePin, HIGH);
     delay(200);
     digitalWrite(hourChimePin, LOW);
     delay(200);
   }
-  Serial.println("Counting complete");
+  //Serial.println("Counting complete");
 }
 
 void runTheChimesAndCount(int hour, int quarter) {
   if (quarter == 0) { // full revolution
-    Serial.println("full revolution");
+    //Serial.println("full revolution");
     stepper.step(stepsPerRevolution);
     delay(500);
     countTheHours(hour);
   }
   else if (quarter == 1) {
-    Serial.println("1: 1/4 rev");
+    //Serial.println("1: 1/4 rev");
     stepper.step(stepsPerRevolution/4);
   }
   else if (quarter == 2) {
-    Serial.println("2: 1/2 rev");
+    //Serial.println("2: 1/2 rev");
     stepper.step(stepsPerRevolution/2);
   }
  else  if (quarter == 3) {
-    Serial.println("3: 1/4 rev");
+    //Serial.println("3: 1/4 rev");
     stepper.step(stepsPerRevolution/4);
   }
 }
@@ -66,6 +68,8 @@ const int wakeUpPin = 2; // Must be pin 2 or 3 for external interrupt on Arduino
 
 void setup() {
   Serial.begin(9600);
+  while (!Serial);
+  Serial.println("- Started");
 
   // trigger top-of-hour
   pinMode(triggerPin, INPUT_PULLUP);
@@ -84,10 +88,11 @@ void setup() {
     }
     // reset quarter-count
     quarterHour=0;
-    Serial.print("New hour: ");
-    Serial.println(hourCount);
+    //Serial.print("New hour: ");
+    //Serial.println(hourCount);
   });
 
+  // for setting the hour
   pinMode(hourButtonPin, INPUT_PULLUP);
   hourButtonDebouncer.subscribe(Debouncer::Edge::FALL, [](const int state) {
     // HIGH -> LOW, i.e. PULLUP
@@ -98,8 +103,8 @@ void setup() {
     if (hourCount > 11) {
       hourCount = 0;
     }
-    Serial.print("Increment pressed: ");
-    Serial.println(hourCount);
+    //Serial.print("Increment pressed: ");
+    //Serial.println(hourCount);
   });
   
   // for changing the hour
@@ -107,7 +112,8 @@ void setup() {
   pinMode(hourChimePin, OUTPUT);
 
   pinMode(wakeUpPin, INPUT_PULLUP);
-
+ 
+  attachInterrupt(digitalPinToInterrupt(wakeUpPin), wakeUp, CHANGE);
 }
 
 bool setupMode = true;
@@ -115,34 +121,29 @@ bool setupMode = true;
 void loop() {
   stepper.setSpeed(17);
 
-  if (setupMode) {
+  Serial.println("- LOOP STARTED");
+
+  set_sleep_mode(SLEEP_MODE_PWR_DOWN);
+  sleep_enable();
+  //Serial.println("- GO TO SLEEP");
+
+  sleep_cpu(); // go to sleep, will wake on INT0
+  sleep_disable();
+  Serial.println("- WAKEUP");
+
+/*  if (setupMode) {
     // allow hourButtonDebouncer
     hourButtonDebouncer.update();
 
     // if 1 minute has passed then leave setup mode
 
-  }
+  }*/
 
-  // Allow wake up pin to trigger interrupt on HIGH (rising edge).
-  // Note: Only pins 2 and 3 support external interrupts on Arduino Uno
-  attachInterrupt(digitalPinToInterrupt(wakeUpPin), wakeUp, RISING);
-
-  // Enter power down state with ADC and BOD module disabled.
-  // Wake up when wake up pin goes HIGH (rising edge).
-  LowPower.powerDown(SLEEP_FOREVER, ADC_OFF, BOD_OFF); 
-
-  Serial.println("waked up");
-    
-  // Disable external pin interrupt on wake up pin.
-  detachInterrupt(digitalPinToInterrupt(wakeUpPin)); 
-    
   if (triggered) {
-    Serial.println("TRIGGERED");
+    Serial.println("TRIGGERED1");
+    delay(400);
     triggered = false;
   }
 
-
-  triggerDebouncer.update();
-
-
+  //triggerDebouncer.update();
 }
