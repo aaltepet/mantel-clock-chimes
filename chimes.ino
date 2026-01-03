@@ -180,6 +180,8 @@ void doSetup() {
   }
 }
 
+
+int wakeupTime = 0;
 void loop() {
 
   // The first minute of startup you can set the hours
@@ -194,10 +196,7 @@ void loop() {
     sleep_cpu(); // go to sleep, will wake on INT0
     sleep_disable();    */
 
-    Serial.println("Going to sleep for 5 seconds...");
-    
-    // Sleep for 5 seconds using watchdog timer
-    sleepFor5Seconds();
+    wakeupTime = millis();
   
     stepper.setSpeed(17);
   
@@ -215,5 +214,10 @@ void loop() {
       quarterHour = 0;
     }
     //triggerDebouncer.update();
+
+    Serial.println("Going to sleep for 5 seconds...");
+    
+    // Sleep for 5 seconds using watchdog timer
+    sleepFor5Seconds();
   }
 }
