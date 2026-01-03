@@ -1,6 +1,5 @@
-#include <Stepper.h>
 #include <Debouncer.h>
-//#include <ArduinoLowPower.h>
+#include <Stepper.h>
 #include <avr/sleep.h>
 #include <avr/interrupt.h>
 
@@ -58,7 +57,6 @@ void runTheChimesAndCount(int hour, int quarter) {
   }
 }
 
-
 volatile bool triggered = false;
 void wakeUp() {
   triggered = true;
@@ -67,10 +65,9 @@ void wakeUp() {
 const int wakeUpPin = 2; // Must be pin 2 or 3 for external interrupt on Arduino Uno
 
 void setup() {
+  // Initialize serial
   Serial.begin(9600);
-  while (!Serial);
-  Serial.println("- Started");
-
+  
   // trigger top-of-hour
   pinMode(triggerPin, INPUT_PULLUP);
   triggerDebouncer.subscribe(Debouncer::Edge::FALL, [](const int state) {
@@ -80,7 +77,7 @@ void setup() {
 
     // do the thing, then increment the hour and reset the quarter counter;
     runTheChimesAndCount(hourCount, quarterHour);
-  
+
     // increment hour count (looping around if past midnight)
     hourCount++;
     if (hourCount > 11) {
@@ -103,47 +100,69 @@ void setup() {
     if (hourCount > 11) {
       hourCount = 0;
     }
-    //Serial.print("Increment pressed: ");
-    //Serial.println(hourCount);
+    countTheHours(hourCount);
+    Serial.print("Increment pressed: ");
+    Serial.println(hourCount);
+    // reset the start time
+    setupStartTime = millis();
   });
-  
+
   // for changing the hour
   // for solenoid to count the hour
   pinMode(hourChimePin, OUTPUT);
 
   pinMode(wakeUpPin, INPUT_PULLUP);
  
-  attachInterrupt(digitalPinToInterrupt(wakeUpPin), wakeUp, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(wakeUpPin), wakeUp, FALLING);
 }
 
 bool setupMode = true;
+int setupStartTime = 0;
+
+void doSetup() {
+  if (setupStartTime == 0) {
+    Serial.println("Poweron - entering startup mode");
+    setupStartTime = millis();
+  }
+  // allow hourButtonDebouncer
+  hourButtonDebouncer.update();
+  
+  // if 1 minute has passed then leave setup mode
+  if (millis() - setupStartTime > 60000) {
+    Serial.println("Exiting startup mode");
+    delay(1000);
+    setupMode = false;
+  }
+}
 
 void loop() {
-  stepper.setSpeed(17);
 
-  Serial.println("- LOOP STARTED");
+  // The first minute of startup you can set the hours
+  if (setupMode) {
+    doSetup();
+  } else {
+    Serial.println("Going to sleep");
+    set_sleep_mode(SLEEP_MODE_PWR_DOWN);
+    sleep_enable();
 
-  set_sleep_mode(SLEEP_MODE_PWR_DOWN);
-  sleep_enable();
-  //Serial.println("- GO TO SLEEP");
+    sleep_cpu(); // go to sleep, will wake on INT0
+    sleep_disable();
+  
+    stepper.setSpeed(17);
+  
+    // Send clean wake-up message
+    Serial.println("- WAKEUP");
 
-  sleep_cpu(); // go to sleep, will wake on INT0
-  sleep_disable();
-  Serial.println("- WAKEUP");
+/*    runTheChimesAndCount(hourCount, quarterHour);
 
-/*  if (setupMode) {
-    // allow hourButtonDebouncer
-    hourButtonDebouncer.update();
-
-    // if 1 minute has passed then leave setup mode
-
-  }*/
-
-  if (triggered) {
-    Serial.println("TRIGGERED1");
-    delay(400);
-    triggered = false;
+    quarterHour++;
+    if (quarterHour > 3) {
+      hourCount++;
+      if (hourCount > 11) {
+        hourCount = 0;
+      }
+      quarterHour = 0;
+    }*/
+    //triggerDebouncer.update();
   }
-
-  //triggerDebouncer.update();
 }
