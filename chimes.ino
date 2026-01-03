@@ -59,11 +59,11 @@ void runTheChimesAndCount(int hour, int quarter) {
 }
 
 // Old interrupt-based wake-up code (commented out)
-// volatile bool triggered = false;
-// void wakeUp() {
-//   triggered = true;
-// }
-// const int wakeUpPin = 2; // Must be pin 2 or 3 for external interrupt on Arduino Uno
+volatile bool topOfHourTriggered = false;
+void topOfHourWakeUp() {
+  topOfHourTriggered = true;
+}
+const int wakeUpPin = 2; // Must be pin 2 or 3 for external interrupt on Arduino Uno
 
 volatile bool wdt_triggered = false;
 
@@ -116,7 +116,7 @@ void setup() {
   Serial.begin(9600);
   
   // trigger top-of-hour
-  pinMode(triggerPin, INPUT_PULLUP);
+  /*pinMode(triggerPin, INPUT_PULLUP);
   triggerDebouncer.subscribe(Debouncer::Edge::FALL, [](const int state) {
     // HIGH -> LOW, i.e. PULLUP
     // determine whether the trigger movement has fired the top of the hour
@@ -134,7 +134,7 @@ void setup() {
     quarterHour=0;
     //Serial.print("New hour: ");
     //Serial.println(hourCount);
-  });
+  });*/
 
   // for setting the hour
   pinMode(hourButtonPin, INPUT_PULLUP);
@@ -161,8 +161,13 @@ void setup() {
   // Old interrupt-based wake-up setup (commented out - now using watchdog timer)
   // pinMode(wakeUpPin, INPUT_PULLUP);
   // attachInterrupt(digitalPinToInterrupt(wakeUpPin), wakeUp, FALLING);
+
+  pinMode(wakeUpPin, INPUT_PULLUP);
+  //attachInterrupt(digitalPinToInterrupt(wakeUpPin), wakeUp, FALLING);
+
 }
-const int SETUP_MODE_TIME = 60000;
+//const int SETUP_MODE_TIME = 60000; // 60 seconds
+const int SETUP_MODE_TIME = 6000; // 6 seconds
 
 void doSetup() {
   if (setupStartTime == 0) {
@@ -180,8 +185,38 @@ void doSetup() {
   }
 }
 
+void enterSleep() {
+  // 1. Set the sleep mode to Power Down
+  Serial.flush();
+  set_sleep_mode(SLEEP_MODE_PWR_DOWN);
+  // 2. Disable unnecessary peripherals (e.g., the ADC, BOD) for maximum power saving
+  // We use the full register names instead of helper functions:
+  ADCSRA &= ~(1 << ADEN); // Disable ADC (Analog-to-Digital Converter)
+  // Disable BOD (Brown-Out Detection) requires specific fuse settings or
+  // more complex bootloader interaction, often skipped for simplicity 
+  // unless you are optimizing to the absolute maximum.    sleep_enable();
+  // 3. Enable the sleep instruction
+  sleep_enable();
 
-int wakeupTime = 0;
+  // EIFR is the External Interrupt Flag Register. 
+  // Bit 0 is for INT0 (Pin 2), Bit 1 is for INT1 (Pin 3).
+  // Writing a 1 to it actually clears the "pending" interrupt.
+  EIFR = bit(INTF0);  // Clear any "ghost" interrupts on Pin 2
+  
+  // 4. Attach the interrupt to the chosen pin (Interrupt 0 for D2)
+  // We use FALLING assuming you connect the trigger to GND (INPUT_PULLUP)
+  attachInterrupt(digitalPinToInterrupt(wakeUpPin), topOfHourWakeUp, FALLING); 
+  // 5. Enter sleep mode! The MCU pauses here until the interrupt fires.
+  sleep_cpu();
+  // 6. Disable sleep mode right away
+  sleep_disable();
+  // 7. Detach the interrupt immediately to prevent re-triggering from bounce
+  // or a long-closed switch.
+  detachInterrupt(digitalPinToInterrupt(wakeUpPin));
+  // 8. Re-enable ADC if you need it for anything later (like temperature sensors)
+  ADCSRA |= (1 << ADEN);
+}
+
 void loop() {
 
   // The first minute of startup you can set the hours
@@ -189,35 +224,47 @@ void loop() {
     doSetup();
   } else {
 
-    /*Serial.println("Going to sleep for button");
-    set_sleep_mode(SLEEP_MODE_PWR_DOWN);
-    sleep_enable();
-    
-    sleep_cpu(); // go to sleep, will wake on INT0
-    sleep_disable();    */
+    Serial.println("~~~");
+    Serial.println("Going to sleep for trigger");
+    Serial.println("~~~");
+    enterSleep();
 
-    wakeupTime = millis();
+    const int wakeupTime = millis();
+
+    if (topOfHourTriggered) {
+      topOfHourTriggered = false;
   
-    stepper.setSpeed(17);
+      stepper.setSpeed(17);
   
-    // Send clean wake-up message
-    Serial.println("- WAKEUP (after 5 seconds)");
+      Serial.println("- WAKEUP");
 
-    runTheChimesAndCount(hourCount, quarterHour);
+      //runTheChimesAndCount(hourCount, quarterHour);
+      runTheChimesAndCount(hourCount, 3);
 
-    quarterHour++;
-    if (quarterHour > 3) {
+      quarterHour = 1;
       hourCount++;
       if (hourCount > 11) {
         hourCount = 0;
       }
-      quarterHour = 0;
-    }
-    //triggerDebouncer.update();
 
-    Serial.println("Going to sleep for 5 seconds...");
-    
+      // 3. Lockout period: Wait for the mechanical switch to physically open again
+      // so we don't immediately wake back up.
+      // If the trigger pin is LOW (0), the switch is still closed.
+      while(digitalRead(wakeUpPin) == LOW) {
+        delay(100); 
+      }
+
+      // 4. Brief debouncing delay after it opens and before going back to sleep
+      Serial.println("---Loop Complete---");
+      // 4. Brief debouncing delay after it opens and before going back to sleep
+
+      //triggerDebouncer.update();
+    } else {
+      // a quarter-hour 
+
+    }
+
     // Sleep for 5 seconds using watchdog timer
-    sleepFor5Seconds();
+    //sleepFor5Seconds();
   }
 }
