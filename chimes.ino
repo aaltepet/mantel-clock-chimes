@@ -2,6 +2,7 @@
 #include <Stepper.h>
 #include <avr/sleep.h>
 #include <avr/interrupt.h>
+#include <avr/wdt.h>
 
 // https://lastminuteengineers.com/28byj48-stepper-motor-arduino-tutorial/
 const int stepsPerRevolution = 2048;
@@ -25,15 +26,15 @@ int quarterHour = 0;
 
 void countTheHours(int hour) {
   // activate the solenoid for each number
-  //Serial.print("Counting to: ");
-  //Serial.println(hour);
+  Serial.print("Counting to: ");
+  Serial.println(hour);
   for (int i = -1; i < hour; i++) {
     digitalWrite(hourChimePin, HIGH);
     delay(200);
     digitalWrite(hourChimePin, LOW);
     delay(200);
   }
-  //Serial.println("Counting complete");
+  Serial.println("Counting complete");
 }
 
 void runTheChimesAndCount(int hour, int quarter) {
@@ -57,12 +58,58 @@ void runTheChimesAndCount(int hour, int quarter) {
   }
 }
 
-volatile bool triggered = false;
-void wakeUp() {
-  triggered = true;
+// Old interrupt-based wake-up code (commented out)
+// volatile bool triggered = false;
+// void wakeUp() {
+//   triggered = true;
+// }
+// const int wakeUpPin = 2; // Must be pin 2 or 3 for external interrupt on Arduino Uno
+
+volatile bool wdt_triggered = false;
+
+// Watchdog interrupt service routine
+ISR(WDT_vect) {
+  wdt_triggered = true;
 }
 
-const int wakeUpPin = 2; // Must be pin 2 or 3 for external interrupt on Arduino Uno
+// Function to sleep for approximately 5 seconds using watchdog timer
+void sleepFor5Seconds() {
+  // Disable watchdog if it was previously enabled
+  wdt_disable();
+  
+  // Clear any previous watchdog interrupt flag
+  wdt_triggered = false;
+  
+  // Enable watchdog interrupt mode (not reset mode)
+  // WDTO_4S = 4 seconds, WDTO_1S = 1 second
+  // We'll do 4 seconds + 1 second = 5 seconds total
+  wdt_enable(WDTO_4S);
+  WDTCSR |= (1 << WDIE); // Enable watchdog interrupt (not reset)
+  
+  set_sleep_mode(SLEEP_MODE_PWR_DOWN);
+  sleep_enable();
+  sei(); // Enable interrupts
+  sleep_cpu(); // Sleep for 4 seconds
+  sleep_disable();
+  
+  // If we woke up from WDT, sleep for another 1 second
+  if (wdt_triggered) {
+    wdt_disable();
+    wdt_triggered = false;
+    wdt_enable(WDTO_1S);
+    WDTCSR |= (1 << WDIE);
+    
+    sleep_enable();
+    sleep_cpu(); // Sleep for 1 more second
+    sleep_disable();
+  }
+  
+  // Disable watchdog
+  wdt_disable();
+}
+
+bool setupMode = true;
+int setupStartTime = 0;
 
 void setup() {
   // Initialize serial
@@ -111,13 +158,11 @@ void setup() {
   // for solenoid to count the hour
   pinMode(hourChimePin, OUTPUT);
 
-  pinMode(wakeUpPin, INPUT_PULLUP);
- 
-  attachInterrupt(digitalPinToInterrupt(wakeUpPin), wakeUp, FALLING);
+  // Old interrupt-based wake-up setup (commented out - now using watchdog timer)
+  // pinMode(wakeUpPin, INPUT_PULLUP);
+  // attachInterrupt(digitalPinToInterrupt(wakeUpPin), wakeUp, FALLING);
 }
-
-bool setupMode = true;
-int setupStartTime = 0;
+const int SETUP_MODE_TIME = 60000;
 
 void doSetup() {
   if (setupStartTime == 0) {
@@ -128,7 +173,7 @@ void doSetup() {
   hourButtonDebouncer.update();
   
   // if 1 minute has passed then leave setup mode
-  if (millis() - setupStartTime > 60000) {
+  if (millis() - setupStartTime > SETUP_MODE_TIME) {
     Serial.println("Exiting startup mode");
     delay(1000);
     setupMode = false;
@@ -141,19 +186,25 @@ void loop() {
   if (setupMode) {
     doSetup();
   } else {
-    Serial.println("Going to sleep");
+
+    /*Serial.println("Going to sleep for button");
     set_sleep_mode(SLEEP_MODE_PWR_DOWN);
     sleep_enable();
-
+    
     sleep_cpu(); // go to sleep, will wake on INT0
-    sleep_disable();
+    sleep_disable();    */
+
+    Serial.println("Going to sleep for 5 seconds...");
+    
+    // Sleep for 5 seconds using watchdog timer
+    sleepFor5Seconds();
   
     stepper.setSpeed(17);
   
     // Send clean wake-up message
-    Serial.println("- WAKEUP");
+    Serial.println("- WAKEUP (after 5 seconds)");
 
-/*    runTheChimesAndCount(hourCount, quarterHour);
+    runTheChimesAndCount(hourCount, quarterHour);
 
     quarterHour++;
     if (quarterHour > 3) {
@@ -162,7 +213,7 @@ void loop() {
         hourCount = 0;
       }
       quarterHour = 0;
-    }*/
+    }
     //triggerDebouncer.update();
   }
 }
