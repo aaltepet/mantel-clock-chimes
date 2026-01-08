@@ -38,23 +38,24 @@ void countTheHours(int hour) {
 }
 
 void runTheChimesAndCount(int hour, int quarter) {
+  stepper.setSpeed(5);
   if (quarter == 0) { // full revolution
     //Serial.println("full revolution");
-    stepper.step(stepsPerRevolution);
+    stepper.step(-stepsPerRevolution);
     delay(500);
     countTheHours(hour);
   }
   else if (quarter == 1) {
     //Serial.println("1: 1/4 rev");
-    stepper.step(stepsPerRevolution/4);
+    stepper.step(-stepsPerRevolution/4);
   }
   else if (quarter == 2) {
     //Serial.println("2: 1/2 rev");
-    stepper.step(stepsPerRevolution/2);
+    stepper.step(-stepsPerRevolution/2);
   }
  else  if (quarter == 3) {
     //Serial.println("3: 1/4 rev");
-    stepper.step(stepsPerRevolution/4);
+    stepper.step(-stepsPerRevolution/4);
   }
 }
 
@@ -225,7 +226,6 @@ void doSetup() {
 const int MIN_15_MS = 900000;
 
 void loop() {
-  stepper.setSpeed(17);
 
   // The first minute of startup you can set the hours
   if (setupMode) {
